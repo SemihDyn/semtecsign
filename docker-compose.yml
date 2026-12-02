@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: semtecsign
+      POSTGRES_PASSWORD: semtecsign
+      POSTGRES_DB: semtecsign
+    ports:
+      - "5432:5432"
+    volumes:
+      - semtecsign-db:/var/lib/postgresql/data
+
+volumes:
+  semtecsign-db:

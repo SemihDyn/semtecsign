@@ -1,0 +1,27 @@
+import { IsInt, IsOptional, IsString, Max, Min, MinLength } from "class-validator";
+
+export class CreateVideoWallDto {
+  @IsString()
+  @MinLength(1)
+  name!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  rows!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  cols!: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  canvasWidth?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  canvasHeight?: number;
+}

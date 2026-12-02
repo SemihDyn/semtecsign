@@ -1,0 +1,237 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum ScreenStatus {
+  ONLINE
+  OFFLINE
+  PAIRING
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  HTML
+  URL
+}
+
+enum ScheduleTargetType {
+  SCREEN
+  SCREEN_GROUP
+  VIDEO_WALL
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users        User[]
+  screens      Screen[]
+  screenGroups ScreenGroup[]
+  videoWalls   VideoWall[]
+  media        Media[]
+  playlists    Playlist[]
+  schedules    Schedule[]
+}
+
+model User {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String       @unique
+  passwordHash   String
+  name           String
+  role           Role         @default(EDITOR)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  refreshTokens RefreshToken[]
+
+  @@index([organizationId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revoked   Boolean  @default(false)
+
+  @@index([userId])
+}
+
+model ScreenGroup {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  screens   Screen[]
+  schedules Schedule[]
+
+  @@index([organizationId])
+}
+
+/// A virtual canvas made of multiple physical screens arranged in a grid
+/// (e.g. 1x3 = three screens side by side acting as one wide display).
+model VideoWall {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  rows           Int
+  cols           Int
+  canvasWidth    Int          @default(1920)
+  canvasHeight   Int          @default(1080)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  cells     VideoWallCell[]
+  schedules Schedule[]
+
+  @@index([organizationId])
+}
+
+/// Assigns one physical Screen to one (row, col) position of a VideoWall.
+model VideoWallCell {
+  id          String    @id @default(uuid())
+  videoWallId String
+  videoWall   VideoWall @relation(fields: [videoWallId], references: [id], onDelete: Cascade)
+  screenId    String    @unique
+  screen      Screen    @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  row         Int
+  col         Int
+
+  @@unique([videoWallId, row, col])
+}
+
+/// Short-lived code shown on an unpaired player so an admin can claim it
+/// into their Organization. Not tenant-scoped since no Screen exists yet.
+model PairingRequest {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  deviceToken String?
+  screenId    String?
+  claimedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+}
+
+model Screen {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  location       String?
+  ipAddress      String?
+  resolutionW    Int          @default(1920)
+  resolutionH    Int          @default(1080)
+  status         ScreenStatus @default(PAIRING)
+  pairingCode    String?      @unique
+  deviceToken    String?      @unique
+  lastSeenAt     DateTime?
+  groupId        String?
+  group          ScreenGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  videoWallCell VideoWallCell?
+  schedules     Schedule[]
+
+  @@index([organizationId])
+}
+
+model Media {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  type           MediaType
+  url            String
+  thumbnailUrl   String?
+  durationSeconds Int?
+  sizeBytes      Int?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  playlistItems PlaylistItem[]
+
+  @@index([organizationId])
+}
+
+model Playlist {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  items     PlaylistItem[]
+  schedules Schedule[]
+
+  @@index([organizationId])
+}
+
+model PlaylistItem {
+  id              String   @id @default(uuid())
+  playlistId      String
+  playlist        Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  mediaId         String
+  media           Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  order           Int
+  durationSeconds Int      @default(10)
+  transition      String   @default("fade")
+
+  @@index([playlistId])
+}
+
+/// Assigns a Playlist to a target (Screen | ScreenGroup | VideoWall) for a
+/// date range, optional day-of-week bitmask, and optional time-of-day window.
+model Schedule {
+  id             String             @id @default(uuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  targetType     ScheduleTargetType
+  screenId       String?
+  screen         Screen?            @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  screenGroupId  String?
+  screenGroup    ScreenGroup?       @relation(fields: [screenGroupId], references: [id], onDelete: Cascade)
+  videoWallId    String?
+  videoWall      VideoWall?         @relation(fields: [videoWallId], references: [id], onDelete: Cascade)
+  playlistId     String
+  playlist       Playlist           @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  startDate      DateTime
+  endDate        DateTime?
+  daysOfWeek     Int                @default(127)
+  startTime      String             @default("00:00")
+  endTime        String             @default("23:59")
+  priority       Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([organizationId])
+  @@index([screenId])
+  @@index([screenGroupId])
+  @@index([videoWallId])
+}
